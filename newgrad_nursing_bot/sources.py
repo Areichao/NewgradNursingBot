@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from typing import Protocol
 from jobspy import scrape_jobs
 
+from newgrad_nursing_bot.application_deadlines import parse_application_deadline
 from newgrad_nursing_bot.models import JobListing
 
 
@@ -93,6 +94,10 @@ class JobSpySource:
                 value = row.get(column)
                 return "" if pd.isna(value) else str(value).strip()
 
+            def amount(column: str) -> float | None:
+                value = row.get(column)
+                return None if pd.isna(value) else float(value)
+
             title = text("title")
             url = text("job_url")
             if not title or not url:
@@ -104,6 +109,7 @@ class JobSpySource:
                 if "fulltime" in job_type or "full-time" in job_type
                 else job_type
             )
+            description = text("description")
 
             listings.append(
                 JobListing(
@@ -114,8 +120,13 @@ class JobSpySource:
                     location=text("location"),
                     employment_type=employment_type,
                     url=url,
-                    description=text("description"),
+                    description=description,
                     posted_at=text("date_posted"),
+                    salary_min=amount("min_amount"),
+                    salary_max=amount("max_amount"),
+                    salary_currency=text("currency"),
+                    salary_interval=text("interval"),
+                    application_deadline=parse_application_deadline(description),
                 )
             )
 

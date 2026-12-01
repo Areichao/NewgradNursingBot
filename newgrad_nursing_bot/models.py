@@ -1,6 +1,7 @@
 """Shared data types used by job sources and the matching pipeline."""
 
 from dataclasses import dataclass
+from datetime import date
 
 
 @dataclass(frozen=True)
@@ -16,6 +17,11 @@ class JobListing:
     url: str
     description: str
     posted_at: str = ""
+    salary_min: float | None = None
+    salary_max: float | None = None
+    salary_currency: str = ""
+    salary_interval: str = ""
+    application_deadline: date | None = None
 
     @property
     def dedupe_key(self) -> str:

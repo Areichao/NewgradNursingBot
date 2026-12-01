@@ -8,6 +8,8 @@ Toronto and posting matches to Discord.
 - A common job-listing model and source interface.
 - Initial title, location, employment-type, and care-setting filters.
 - Positive match signals such as NGG, BScN, BCLS, and sponsorship.
+- Salary range and pay period in Discord when the source provides them.
+- An application deadline when the description clearly states one.
 - A review flag for postings that mention credentials or experience that may
   be disqualifying. The starter does not try to infer "required" versus
   "preferred" automatically.
