@@ -49,8 +49,9 @@ rejects listings explicitly located in Etobicoke. Listings whose source only
 reports a broad location such as "Toronto" may need manual checking.
 
 Listings that mention ACLS, PALS, specialty/critical-care certificates, or
-2+ years of experience are held for manual review for now. This avoids
-mistaking a preferred qualification for a requirement (or vice versa).
+2+ years of experience are sent with a review warning when the wording does
+not indicate that the qualification is preferred. Check the posting before
+applying.
 
 Seen listing keys are stored in `data/seen_jobs.json`. This file can later be
 persisted between GitHub Actions runs; do not use the Actions cache as the

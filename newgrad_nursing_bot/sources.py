@@ -1,21 +1,28 @@
 """Interfaces and demo data for job-board connectors."""
+import pandas as pd
 
 from collections.abc import Iterable
 from typing import Protocol
+from jobspy import scrape_jobs
 
 from newgrad_nursing_bot.models import JobListing
 
 
 class JobSource(Protocol):
-    """Implement this interface for each approved job board or hospital site."""
+    """Shape that every job-board or hospital-site connector must follow."""
 
     name: str
 
     def fetch_jobs(self) -> Iterable[JobListing]:
-        """Fetch current listings and normalize them into JobListing objects."""
+        """Fetch listings and convert each result into a JobListing."""
         ...
 
 
+# TO ADD A REAL SOURCE:
+# 1. Make a class with a `name` and a `fetch_jobs()` method, like DemoSource.
+# 2. In fetch_jobs(), get listings from that site's API/feed/client.
+# 3. For each result, make a JobListing with the fields below. The source's
+#    field names may differ, so translate them here; keep source_id stable.
 class DemoSource:
     """A local-only source for exercising the pipeline without web requests."""
 
@@ -49,3 +56,67 @@ class DemoSource:
                 posted_at="Demo listing",
             ),
         )
+
+class JobSpySource:
+    """Search Indeed for recent full-time Registered Nurse jobs near Toronto."""
+
+    name = "jobspy"
+
+    def fetch_jobs(self) -> Iterable[JobListing]:
+        search_terms = ("Registered Nurse", "RN", "Critical Care Sponsorship")
+        job_frames = []
+
+        for search_term in search_terms:
+            job_frames.append(
+                scrape_jobs(
+                    site_name=["indeed"],
+                    search_term=search_term,
+                    location="Toronto, ON",
+                    distance=15,
+                    results_wanted=10,
+                    hours_old=168,
+                    job_type="fulltime",
+                    country_indeed="Canada",
+                    fetch_description=True,
+                    verbose=0,
+                )
+            )
+
+        jobs = pd.concat(job_frames, ignore_index=True).drop_duplicates(
+            subset=["job_url"]
+        )
+
+        listings = []
+
+        for _, row in jobs.iterrows():
+            def text(column: str) -> str:
+                value = row.get(column)
+                return "" if pd.isna(value) else str(value).strip()
+
+            title = text("title")
+            url = text("job_url")
+            if not title or not url:
+                continue
+
+            job_type = text("job_type").lower()
+            employment_type = (
+                "Full-time"
+                if "fulltime" in job_type or "full-time" in job_type
+                else job_type
+            )
+
+            listings.append(
+                JobListing(
+                    source=self.name,
+                    source_id=text("id") or url,
+                    title=title,
+                    employer=text("company"),
+                    location=text("location"),
+                    employment_type=employment_type,
+                    url=url,
+                    description=text("description"),
+                    posted_at=text("date_posted"),
+                )
+            )
+
+        return listings

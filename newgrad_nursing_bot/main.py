@@ -6,8 +6,9 @@ import os
 from pathlib import Path
 
 from newgrad_nursing_bot.pipeline import run_once
-from newgrad_nursing_bot.sources import DemoSource
+from newgrad_nursing_bot.sources import DemoSource, JobSpySource
 
+# When you add a connector in sources.py, import its class here too.
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 STATE_PATH = PROJECT_ROOT / "data" / "seen_jobs.json"
@@ -27,8 +28,8 @@ def main() -> int:
         sources = [DemoSource()]
         webhook_url = None
     else:
-        # Add real, approved source adapters here as they are implemented.
-        sources = []
+        # sources = [MyHospitalSource(), AnotherBoardSource()]
+        sources = [JobSpySource()]
         if not sources:
             parser.error("No job sources are configured yet. Try --demo.")
         webhook_url = os.environ.get("DISCORD_WEBHOOK_URL")

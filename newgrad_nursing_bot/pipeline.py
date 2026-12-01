@@ -27,18 +27,16 @@ def run_once(
             if not decision.eligible:
                 logger.info("Skipping %s: %s", job.url, "; ".join(decision.reasons))
                 continue
-            if decision.review_flags:
-                logger.info(
-                    "Holding for manual qualification review: %s (%s)",
-                    job.url,
-                    "; ".join(decision.review_flags),
-                )
-                continue
             if job.dedupe_key in seen_keys:
                 continue
 
             if webhook_url:
-                post_job(webhook_url, job, decision.positive_signals)
+                post_job(
+                    webhook_url,
+                    job,
+                    decision.positive_signals,
+                    decision.review_flags,
+                )
                 seen_keys.add(job.dedupe_key)
                 save_seen_keys(state_path, seen_keys)
                 logger.info("Posted %s", job.url)
@@ -47,6 +45,11 @@ def run_once(
                 print(f"{job.title} | {job.employer} | {job.location}\n{job.url}")
                 if decision.positive_signals:
                     print(f"  Good signs: {', '.join(decision.positive_signals)}")
+                if decision.review_flags:
+                    print(
+                        f"  Check before applying: "
+                        f"{'; '.join(decision.review_flags)}"
+                    )
             sent_count += 1
 
     return sent_count
