@@ -5,7 +5,9 @@ Toronto and posting matches to Discord.
 
 ## What is here
 
-- A JobSpy connector that currently searches Indeed.
+- A JobSpy connector that searches Indeed, LinkedIn, ZipRecruiter, Glassdoor,
+  and Google Jobs.
+- Board-specific JobSpy errors are logged when the scraper reports them.
 - A common job-listing model and source interface.
 - Initial title, location, employment-type, and care-setting filters.
 - Positive match signals such as NGG, BScN, BCLS, and sponsorship.
@@ -17,8 +19,9 @@ Toronto and posting matches to Discord.
 - JSON-backed deduplication and an optional Discord webhook sender.
 - A demo mode using fictional sample listings; it does not contact job sites.
 
-Additional job boards and direct hospital career sites can be added one at a
-time, checking each site's terms and preferred access method before polling it.
+Additional job sources and direct hospital career sites can be added, checking
+each site's terms and preferred access method before polling it. Results and
+coverage vary by board and location.
 
 ## Run the demo
 
@@ -41,8 +44,8 @@ do not commit it.
 
 ## Production GitHub Actions
 
-The workflow in `.github/workflows/production-job-alerts.yml` runs every 30
-minutes on the repository's default branch and can also be started manually.
+The workflow in `.github/workflows/production-job-alerts.yml` runs every six
+hours on the repository's default branch and can also be started manually.
 Scheduled runs can be delayed by GitHub.
 
 1. In GitHub, open **Settings → Secrets and variables → Actions** and add a

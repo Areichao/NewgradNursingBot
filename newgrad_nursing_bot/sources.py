@@ -1,12 +1,15 @@
 """Interfaces and demo data for job-board connectors."""
-import pandas as pd
-
+import logging
 from collections.abc import Iterable
 from typing import Protocol
+
+import pandas as pd
 from jobspy import scrape_jobs
 
 from newgrad_nursing_bot.application_deadlines import parse_application_deadline
 from newgrad_nursing_bot.models import JobListing
+
+logger = logging.getLogger(__name__)
 
 
 class JobSource(Protocol):
@@ -59,28 +62,44 @@ class DemoSource:
         )
 
 class JobSpySource:
-    """Search Indeed for recent full-time Registered Nurse jobs near Toronto."""
+    """Search North American job boards for recent full-time RN jobs near Toronto."""
 
     name = "jobspy"
 
     def fetch_jobs(self) -> Iterable[JobListing]:
         search_terms = ("Registered Nurse", "RN", "Critical Care Sponsorship")
         job_frames = []
+        site_errors: dict[str, set[str]] = {}
 
         for search_term in search_terms:
-            job_frames.append(
-                scrape_jobs(
-                    site_name=["indeed"],
-                    search_term=search_term,
-                    location="Toronto, ON",
-                    distance=15,
-                    results_wanted=10,
-                    hours_old=168,
-                    job_type="fulltime",
-                    country_indeed="Canada",
-                    fetch_description=True,
-                    verbose=0,
-                )
+            job_frame = scrape_jobs(
+                site_name=[
+                    "indeed",
+                    "linkedin",
+                    "zip_recruiter",
+                    "glassdoor",
+                    "google",
+                ],
+                search_term=search_term,
+                location="Toronto, ON",
+                distance=15,
+                results_wanted=10,
+                hours_old=168,
+                job_type="fulltime",
+                country_indeed="Canada",
+                fetch_description=True,
+                verbose=0,
+            )
+            for site, error in job_frame.attrs.get("errors", {}).items():
+                site_name = getattr(site, "value", str(site))
+                site_errors.setdefault(str(site_name), set()).add(str(error))
+            job_frames.append(job_frame)
+
+        for site_name, errors in sorted(site_errors.items()):
+            logger.warning(
+                "JobSpy site %s reported errors: %s",
+                site_name,
+                "; ".join(sorted(errors)),
             )
 
         jobs = pd.concat(job_frames, ignore_index=True).drop_duplicates(
