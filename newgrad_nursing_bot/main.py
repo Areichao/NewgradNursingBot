@@ -1,4 +1,4 @@
-"""Command-line entry point for local dry runs and future scheduled polling."""
+"""yuh main"""
 
 import argparse
 import logging
@@ -7,8 +7,6 @@ from pathlib import Path
 
 from newgrad_nursing_bot.pipeline import run_once
 from newgrad_nursing_bot.sources import DemoSource, JobSpySource
-
-# When you add a connector in sources.py, import its class here too.
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 STATE_PATH = Path(
@@ -35,7 +33,7 @@ def main() -> int:
         sources = [DemoSource()]
         webhook_url = None
     else:
-        # sources = [MyHospitalSource(), AnotherBoardSource()]
+        # add sources here, for any future links
         sources = [JobSpySource()]
         if not sources:
             parser.error("No job sources are configured yet. Try --demo.")

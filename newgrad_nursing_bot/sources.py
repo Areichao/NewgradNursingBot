@@ -62,7 +62,8 @@ class DemoSource:
         )
 
 class JobSpySource:
-    """Search North American job boards for recent full-time RN jobs near Toronto."""
+    """Search North American job boards for recent full-time RN jobs near Toronto. so like 
+    Scrapes LinkedIn, ZipRecruiter, Glassdoor, Google Jobs and Indeed """
 
     name = "jobspy"
 

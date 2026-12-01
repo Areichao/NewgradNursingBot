@@ -1,4 +1,4 @@
-"""Parse clearly labeled application deadlines from job descriptions."""
+""" Try to take the application deadline from the job desc"""
 
 import re
 from datetime import date, datetime

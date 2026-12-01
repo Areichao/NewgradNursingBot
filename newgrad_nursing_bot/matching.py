@@ -1,4 +1,4 @@
-"""Initial, intentionally conservative rules for selecting job listings."""
+"""the speicfic Rules for selecting job"""
 
 import re
 from dataclasses import dataclass
@@ -100,7 +100,7 @@ def evaluate_listing(job: JobListing) -> MatchDecision:
         label for label, pattern in _POSITIVE_SIGNALS if pattern.search(combined_text)
     )
 
-    # Keep flagged listings eligible so a person can review them before applying.
+    # flag as orange and have warning n shi
     review_flags = []
     if is_broad_gta and not location_details:
         review_flags.append(

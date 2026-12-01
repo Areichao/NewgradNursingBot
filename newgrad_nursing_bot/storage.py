@@ -1,4 +1,4 @@
-"""Small JSON-backed store for listing keys already sent to Discord."""
+"""uhh, keep track of whatever in a json...."""
 
 import json
 from pathlib import Path

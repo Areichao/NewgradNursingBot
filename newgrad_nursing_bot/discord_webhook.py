@@ -1,4 +1,4 @@
-"""Send a job alert through a Discord incoming webhook."""
+"""send on disc webhook"""
 
 import json
 from urllib.error import HTTPError

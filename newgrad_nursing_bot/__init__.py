@@ -1,1 +1,1 @@
-"""New-grad nursing job alert bot."""
+"""New-grad nursing job alert bot for denii."""

@@ -17,7 +17,6 @@ def run_once(
     state_path: Path,
     webhook_url: str | None,
 ) -> int:
-    """Process one poll cycle and return the number of new eligible listings."""
     seen_keys = load_seen_keys(state_path)
     sent_count = 0
 
