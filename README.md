@@ -1,68 +1,46 @@
 # NewgradNursingBot
 
-ai written summary not revised.
-
-A starter project for finding full-time, entry-level registered nurse jobs in
-Toronto (catered to deni yayy)
+Prototype bot for scraping NG level nursing jobs with specific stuff
 
 ## What is here
 
-- A JobSpy connector that searches Indeed, LinkedIn, ZipRecruiter, Glassdoor,
-  and Google Jobs.
-- Board-specific JobSpy errors are logged when the scraper reports them.
-- A common job-listing model and source interface.
-- Initial title, location, employment-type, and care-setting filters.
-- Positive match signals such as NGG, BScN, BCLS, and sponsorship.
-- Salary range and pay period in Discord when the source provides them.
-- An application deadline when the description clearly states one.
+- Indeed, LinkedIn, ZipRecruiter, Glassdoorc and Google Jobs (for now)
+- Warning on non specific location (GTA) and certificates
+- Stole the UI from the northern dev bot
+- Initial title, location, employment-type, salary, maybe the apply by date
+- Positive match signals like NGG, BScN, BCLS, and sponsorship. (idk what any of these mean)
+- An application deadline when the description actually has that
 - A review flag for postings that mention credentials or experience that may
   be disqualifying. The starter does not try to infer "required" versus
   "preferred" automatically.
-- JSON-backed deduplication and an optional Discord webhook sender.
-- A demo mode using fictional sample listings; it does not contact job sites.
+- JSON-backed deduplication (too lazy to setup a db...)
+- A demo mode using fictional sample listings... testinnnggg
 
-Additional job sources and direct hospital career sites can be added, checking
-each site's terms and preferred access method before polling it. Results and
-coverage vary by board and location.
+need to add more specific hospitals and job boards still
 
 ## Run the demo
 
-Python 3.11 or newer is recommended. Install the project dependency first:
-
-```powershell
-python -m pip install -r requirements.txt
-python -m newgrad_nursing_bot.main --demo
-python -m unittest discover -s tests
-```
-
-The demo is always dry-run: it prints matches and does not send Discord
-messages or update the seen-jobs state.
-
-## Discord
-
-Create a Discord incoming webhook for the channel where alerts should appear,
-then set its URL as `DISCORD_WEBHOOK_URL` for local runs. Keep the URL private;
-do not commit it.
+uh, just setup a discord webhook i think
 
 ## Production GitHub Actions
 
-The workflow in `.github/workflows/production-job-alerts.yml` runs every 30
-minutes on the repository's default branch and can also be started manually.
-Scheduled runs can be delayed by GitHub.
+the workflow/action (the yml) is set to run every 30 mins, made this repo public so i dont have to worry about rate limiting
 
-1. In GitHub, open **Settings → Secrets and variables → Actions** and add a
-   repository secret named `DISCORD_WEBHOOK_PROD` containing the production
-   channel's webhook URL.
-2. Under **Settings → Actions → General → Workflow permissions**, allow read
-   and write access so the workflow can save its deduplication state.
-3. Open the **Actions** tab and run **Production nursing job alerts** manually
+Manual Action Run (Info for Deni)
+
+- Open the **Actions** tab and run **Production nursing job alerts** manually
    to test it.
 
-Production uses `data/seen_jobs_prod.json`; local runs continue using
-`data/seen_jobs.json`. The first production run can send matching postings from
+![alt text](docs/images/image.png)
+![alt text](docs/images/image-1.png)
+![alt text](docs/images/image-2.png)
+
+The first production run can send matching postings from
 the previous seven days because the search uses a 168-hour lookback.
 
 ## Adding a job source
+
+some claude shit about details n allat
 
 Implement the `JobSource` protocol in `newgrad_nursing_bot/sources.py` (or a
 separate module), return `JobListing` objects, and register the source in
