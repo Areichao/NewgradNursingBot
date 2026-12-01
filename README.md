@@ -1,7 +1,9 @@
 # NewgradNursingBot
 
+ai written summary not revised.
+
 A starter project for finding full-time, entry-level registered nurse jobs in
-Toronto and posting matches to Discord.
+Toronto (catered to deni yayy)
 
 ## What is here
 
@@ -44,8 +46,8 @@ do not commit it.
 
 ## Production GitHub Actions
 
-The workflow in `.github/workflows/production-job-alerts.yml` runs every six
-hours on the repository's default branch and can also be started manually.
+The workflow in `.github/workflows/production-job-alerts.yml` runs every 30
+minutes on the repository's default branch and can also be started manually.
 Scheduled runs can be delayed by GitHub.
 
 1. In GitHub, open **Settings → Secrets and variables → Actions** and add a
