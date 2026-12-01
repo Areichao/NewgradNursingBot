@@ -5,6 +5,7 @@ Toronto and posting matches to Discord.
 
 ## What is here
 
+- A JobSpy connector that currently searches Indeed.
 - A common job-listing model and source interface.
 - Initial title, location, employment-type, and care-setting filters.
 - Positive match signals such as NGG, BScN, BCLS, and sponsorship.
@@ -16,15 +17,15 @@ Toronto and posting matches to Discord.
 - JSON-backed deduplication and an optional Discord webhook sender.
 - A demo mode using fictional sample listings; it does not contact job sites.
 
-No job-site connectors are configured yet. Add and test sources one at a time,
-checking each site's terms and preferred access method before polling it.
+Additional job boards and direct hospital career sites can be added one at a
+time, checking each site's terms and preferred access method before polling it.
 
 ## Run the demo
 
-Python 3.11 or newer is recommended. The starter uses only the Python standard
-library.
+Python 3.11 or newer is recommended. Install the project dependency first:
 
 ```powershell
+python -m pip install -r requirements.txt
 python -m newgrad_nursing_bot.main --demo
 python -m unittest discover -s tests
 ```
@@ -35,9 +36,26 @@ messages or update the seen-jobs state.
 ## Discord
 
 Create a Discord incoming webhook for the channel where alerts should appear,
-then set its URL as `DISCORD_WEBHOOK_URL`. Keep the URL private; do not commit it.
-The webhook sender is ready, but real notifications will not happen until a job
-source is added.
+then set its URL as `DISCORD_WEBHOOK_URL` for local runs. Keep the URL private;
+do not commit it.
+
+## Production GitHub Actions
+
+The workflow in `.github/workflows/production-job-alerts.yml` runs every 30
+minutes on the repository's default branch and can also be started manually.
+Scheduled runs can be delayed by GitHub.
+
+1. In GitHub, open **Settings → Secrets and variables → Actions** and add a
+   repository secret named `DISCORD_WEBHOOK_PROD` containing the production
+   channel's webhook URL.
+2. Under **Settings → Actions → General → Workflow permissions**, allow read
+   and write access so the workflow can save its deduplication state.
+3. Open the **Actions** tab and run **Production nursing job alerts** manually
+   to test it.
+
+Production uses `data/seen_jobs_prod.json`; local runs continue using
+`data/seen_jobs.json`. The first production run can send matching postings from
+the previous seven days because the search uses a 168-hour lookback.
 
 ## Adding a job source
 
@@ -57,6 +75,6 @@ Listings that mention ACLS, PALS, specialty/critical-care certificates, or
 not indicate that the qualification is preferred. Check the posting before
 applying.
 
-Seen listing keys are stored in `data/seen_jobs.json`. This file can later be
-persisted between GitHub Actions runs; do not use the Actions cache as the
-authoritative store.
+Local seen listing keys are stored in `data/seen_jobs.json`. Production keys
+are stored separately in `data/seen_jobs_prod.json`, which the workflow commits
+after a run so scheduled executions can avoid repeat alerts.

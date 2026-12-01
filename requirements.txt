@@ -1,1 +1,1 @@
-python-jobspy
+python-jobspy==1.5.0

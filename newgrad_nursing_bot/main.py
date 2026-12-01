@@ -11,7 +11,14 @@ from newgrad_nursing_bot.sources import DemoSource, JobSpySource
 # When you add a connector in sources.py, import its class here too.
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-STATE_PATH = PROJECT_ROOT / "data" / "seen_jobs.json"
+STATE_PATH = Path(
+    os.environ.get(
+        "SEEN_JOBS_PATH",
+        str(PROJECT_ROOT / "data" / "seen_jobs.json"),
+    )
+)
+if not STATE_PATH.is_absolute():
+    STATE_PATH = PROJECT_ROOT / STATE_PATH
 
 
 def main() -> int:
