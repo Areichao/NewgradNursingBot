@@ -21,6 +21,14 @@ _EXCLUDED_CARE_SETTING = re.compile(
 _FULL_TIME = re.compile(r"\bfull[\s-]?time\b", re.IGNORECASE)
 _ALLOWED_LOCATION = re.compile(r"\bToronto\b|\bNorth York\b|\bScarborough\b", re.IGNORECASE)
 _ETOBICOKE = re.compile(r"\bEtobicoke\b", re.IGNORECASE)
+_EXCLUDED_LOCATION = re.compile(
+    r"\bBrampton\b|\bMississauga\b|\bThornhill\b|\bRichmond Hill\b|"
+    r"\bVaughan\b|\bPickering\b|\bMarkham\b|\bAjax\b|\bOakville\b|"
+    r"\bMilton\b|\bOshawa\b",
+    re.IGNORECASE,
+)
+_BROAD_GTA = re.compile(r"\bGreater Toronto Area\b|\bGTA\b", re.IGNORECASE)
+_LOCATION_METADATA = re.compile(r"\b(?:Ontario|ON|Canada)\b", re.IGNORECASE)
 
 _POSITIVE_SIGNALS = (
     ("new grad", re.compile(r"\bnew[\s-]?grad\b", re.IGNORECASE)),
@@ -65,6 +73,10 @@ def evaluate_listing(job: JobListing) -> MatchDecision:
     hard_reasons = []
     title = job.title.strip()
     description = job.description.strip()
+    location = job.location.strip()
+    is_broad_gta = bool(_BROAD_GTA.search(location))
+    location_details = _LOCATION_METADATA.sub("", _BROAD_GTA.sub("", location))
+    location_details = re.sub(r"[\s,()|/:;-]+", "", location_details)
 
     if not _INCLUDED_TITLE.search(title):
         hard_reasons.append("title is not an RN/new-grad sponsorship role")
@@ -74,9 +86,13 @@ def evaluate_listing(job: JobListing) -> MatchDecision:
         hard_reasons.append("home-care or long-term-care role")
     if not _FULL_TIME.search(job.employment_type):
         hard_reasons.append("full-time status is not explicit")
-    if _ETOBICOKE.search(job.location):
+    if _ETOBICOKE.search(location):
         hard_reasons.append("location is in Etobicoke")
-    elif not _ALLOWED_LOCATION.search(job.location):
+    elif _EXCLUDED_LOCATION.search(location):
+        hard_reasons.append("location is outside the preferred Toronto area")
+    elif is_broad_gta and not location_details:
+        pass
+    elif not _ALLOWED_LOCATION.search(location_details):
         hard_reasons.append("location is outside the configured Toronto areas")
 
     combined_text = f"{title}\n{description}"
@@ -84,8 +100,12 @@ def evaluate_listing(job: JobListing) -> MatchDecision:
         label for label, pattern in _POSITIVE_SIGNALS if pattern.search(combined_text)
     )
 
-    # Keep preferred mentions eligible; hold other mentions for a human check.
+    # Keep flagged listings eligible so a person can review them before applying.
     review_flags = []
+    if is_broad_gta and not location_details:
+        review_flags.append(
+            "Location is only labeled GTA; confirm it is within the preferred area."
+        )
     for sentence in re.split(r"(?<=[.!?])\s+|\n+", description):
         if _REVIEW_TERMS.search(sentence) and not _PREFERRED.search(sentence):
             review_flags.append(f"Check qualification wording: {sentence.strip()}")

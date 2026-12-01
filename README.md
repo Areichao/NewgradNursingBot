@@ -44,9 +44,11 @@ separate module), return `JobListing` objects, and register the source in
 `newgrad_nursing_bot/main.py`. Prefer documented/public feeds or APIs and
 respect source-specific access rules and rate limits.
 
-The initial location check accepts Toronto, North York, or Scarborough and
-rejects listings explicitly located in Etobicoke. Listings whose source only
-reports a broad location such as "Toronto" may need manual checking.
+The location check accepts Toronto, North York, or Scarborough and rejects
+Etobicoke, Brampton, Mississauga, Thornhill, Richmond Hill, Vaughan, Pickering,
+Markham, Ajax, Oakville, Milton, and Oshawa. A vague GTA-only location remains
+eligible with a warning; a GTA label that includes a specific unapproved place
+is rejected.
 
 Listings that mention ACLS, PALS, specialty/critical-care certificates, or
 2+ years of experience are sent with a review warning when the wording does

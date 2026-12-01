@@ -59,6 +59,54 @@ class MatchingTests(unittest.TestCase):
         self.assertIn("full-time status is not explicit", decision.reasons)
         self.assertIn("location is in Etobicoke", decision.reasons)
 
+    def test_allows_vague_gta_location_with_review_warning(self) -> None:
+        decision = evaluate_listing(
+            make_job(location="Greater Toronto Area, ON, Canada")
+        )
+
+        self.assertTrue(decision.eligible)
+        self.assertTrue(
+            any("Location is only labeled GTA" in flag for flag in decision.review_flags)
+        )
+
+    def test_rejects_out_of_area_places_even_if_gta_is_in_location(self) -> None:
+        outside_locations = (
+            "Brampton",
+            "Mississauga",
+            "Thornhill",
+            "Richmond Hill",
+            "Vaughan",
+            "Pickering",
+            "Markham",
+            "Ajax",
+            "Oakville",
+            "Milton",
+            "Oshawa",
+        )
+
+        for place in outside_locations:
+            with self.subTest(place=place):
+                decision = evaluate_listing(
+                    make_job(location=f"Greater Toronto Area, {place}, ON")
+                )
+
+                self.assertFalse(decision.eligible)
+                self.assertIn(
+                    "location is outside the preferred Toronto area",
+                    decision.reasons,
+                )
+
+    def test_rejects_unrecognized_specific_place_with_gta_label(self) -> None:
+        decision = evaluate_listing(
+            make_job(location="Greater Toronto Area, Aurora, ON")
+        )
+
+        self.assertFalse(decision.eligible)
+        self.assertIn(
+            "location is outside the configured Toronto areas",
+            decision.reasons,
+        )
+
     def test_holds_unqualified_requirement_mentions_for_review(self) -> None:
         decision = evaluate_listing(
             make_job(description="ACLS certification is required.")
