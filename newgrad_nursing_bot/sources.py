@@ -3,6 +3,7 @@ import html
 import logging
 import re
 from collections.abc import Iterable
+from datetime import date, datetime
 from typing import Protocol
 from xml.etree import ElementTree
 
@@ -454,6 +455,165 @@ class UhnSource(SmartRecruitersSource):
 
     name = "uhn"
     company = "UniversityHealthNetwork"
+
+
+_PS_ROW_INDEX = re.compile(r"id='HRS_AGNT_RSLT_I\$0_row_(\d+)'")
+_PS_NURSING_HINT = re.compile(r"nurs|\bRN\b|critical care", re.IGNORECASE)
+_PS_DESCRIPTION_ANCHOR = "id='win0divHRS_SCH_PSTDSC$0'"
+
+
+def _ps_grid_value(page: str, field: str, row: str) -> str:
+    match = re.search(rf"id='{re.escape(field)}\${row}'[^>]*>([^<]*)<", page)
+    return html.unescape(match.group(1)).strip() if match else ""
+
+
+def _ps_labeled_value(page: str, field: str) -> tuple[str, str]:
+    """Return the (label, value) pair PeopleSoft renders for a detail field."""
+    match = re.search(
+        rf"id='win0div{re.escape(field)}'[^>]*>\s*<DIV[^>]*class='ps_box-label'[^>]*>"
+        rf"\s*<span[^>]*class='ps-label'>([^<]*)</span>\s*</DIV>\s*"
+        rf"<span[^>]*class='ps_box-value'[^>]*>([^<]*)<",
+        page,
+    )
+    if not match:
+        return "", ""
+    label, value = (html.unescape(part).strip() for part in match.groups())
+    return label, ("" if value == "\xa0" else value)
+
+
+def _ps_description(page: str) -> str:
+    start = page.find(_PS_DESCRIPTION_ANCHOR)
+    if start == -1:
+        return ""
+    text = page[page.rfind("<div", 0, start) :]
+    text = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", text, flags=re.S)
+    text = re.sub(r"</(p|div|li|h\d)>|<br\s*/?>", "\n", text, flags=re.I)
+    text = html.unescape(_HTML_TAG.sub("", text))
+    text = "\n".join(line.strip() for line in text.splitlines() if line.strip())
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def _iso_date(value: str) -> date | None:
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+class SickKidsSource:
+    """SickKids' Oracle PeopleSoft Candidate Gateway.
+
+    PeopleSoft hands out a session cookieeee on first contact and errors without
+    one, so every request shares a Session. Only nursing-looking rows get a
+    detail request: each is its own round trip and the matching rules discard
+    the rest regardless.
+    """
+
+    name = "sickkids"
+    employer = "The Hospital for Sick Children (SickKids)"
+    base_url = (
+        "https://career.sickkids.ca:8001/psc/CRHCMPRD/CAREER/HRMS/c/"
+        "HRS_HRAM_FL.HRS_CG_SEARCH_FL.GBL"
+    )
+
+    def _posting_url(self, job_id: str) -> str:
+        return (
+            f"{self.base_url}?Page=HRS_APP_JBPST_FL&Action=U&FOCUS=Applicant"
+            f"&SiteId=1&JobOpeningId={job_id}&PostingSeq=1"
+        )
+
+    def fetch_jobs(self) -> Iterable[JobListing]:
+        session = requests.Session()
+        session.headers.update({"User-Agent": "Mozilla/5.0"})
+
+        search = session.get(
+            f"{self.base_url}?Page=HRS_APP_SCHJOB_FL&Action=U"
+            f"&FOCUS=Applicant&SiteId=1",
+            timeout=30,
+        )
+        search.raise_for_status()
+
+        job_ids: dict[str, None] = {}
+        for row in _PS_ROW_INDEX.findall(search.text):
+            title = _ps_grid_value(search.text, "SCH_JOB_TITLE", row)
+            family = _ps_grid_value(search.text, "JOB_FAMILY_LABEL", row)
+            job_id = _ps_grid_value(
+                search.text, "HRS_APP_JBSCH_I_HRS_JOB_OPENING_ID", row
+            )
+            if job_id and _PS_NURSING_HINT.search(f"{title} {family}"):
+                job_ids.setdefault(job_id, None)
+
+        listings = []
+        for job_id in job_ids:
+            url = self._posting_url(job_id)
+            detail = session.get(url, timeout=30)
+            detail.raise_for_status()
+            page = detail.text
+
+            title = _ps_labeled_value(page, "HRS_SCH_WRK2_POSTING_TITLE")[1]
+            if not title:
+                continue
+
+            description = _ps_description(page)
+            fte = _ps_labeled_value(page, "HSC_TAM001_WRK_FTE")[1]
+            salary_label, salary_text = _ps_labeled_value(
+                page, "HSC_TAM001_WRK_DESCR100"
+            )
+
+            salary_min = salary_max = None
+            salary_interval = ""
+            range_match = _SALARY_RANGE.search(salary_text)
+            if range_match:
+                salary_min = float(range_match.group(1).replace(",", ""))
+                salary_max = float(range_match.group(2).replace(",", ""))
+                salary_interval = (
+                    "hourly" if _HOURLY_RATE_LABEL.search(salary_label) else "yearly"
+                )
+
+            deadline = _iso_date(
+                _ps_labeled_value(page, "HSC_TAM001_WRK_HRS_JO_PST_CLS_DT")[1]
+            )
+
+            listings.append(
+                JobListing(
+                    source=self.name,
+                    source_id=job_id,
+                    title=title,
+                    employer=self.employer,
+                    location=_ps_labeled_value(page, "HRS_SCH_WRK_HRS_DESCRLONG")[1],
+                    employment_type=_employment_type_from_fte(fte),
+                    url=url,
+                    description=description,
+                    posted_at=_ps_labeled_value(
+                        page, "HSC_TAM001_WRK_HRS_JO_PST_OPN_DT"
+                    )[1],
+                    salary_min=salary_min,
+                    salary_max=salary_max,
+                    salary_currency="CAD" if salary_min is not None else "",
+                    salary_interval=salary_interval,
+                    application_deadline=(
+                        deadline or parse_application_deadline(description)
+                    ),
+                )
+            )
+
+        return listings
+
+
+def _employment_type_from_fte(fte: str) -> str:
+    """Translate a PeopleSoft FTE figure into a job type the rules understand.
+
+    SickKids states no job type in words; FTE is the only signal, and 1.0 FTE
+    is by definition full-time. A blank FTE stays blank so it is flagged for
+    review rather than guessed at.
+    """
+    try:
+        value = float(fte)
+    except ValueError:
+        return ""
+    if value >= 1.0:
+        return "Full-time"
+    return "Part-time" if value > 0 else ""
 
 
 class RnCareersSource(MadgexRssSource):

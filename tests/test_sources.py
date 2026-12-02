@@ -9,7 +9,9 @@ from newgrad_nursing_bot.sources import (
     NursingCareersCanadaSource,
     RnCareersSource,
     ScarboroughHealthNetworkSource,
+    SickKidsSource,
     UhnSource,
+    _employment_type_from_fte,
 )
 
 
@@ -284,6 +286,76 @@ class SmartRecruitersSourceTests(unittest.TestCase):
         # No Status: line, so the API field is the fallback.
         self.assertEqual(jobs[1].employment_type, "Part-time")
         self.assertIsNone(jobs[1].salary_min)
+
+
+def _ps_row(index: str, title: str, family: str, job_id: str) -> str:
+    return (
+        f"<li class='ps_grid-row' id='HRS_AGNT_RSLT_I$0_row_{index}'>"
+        f"<span class='ps_box-value' id='SCH_JOB_TITLE${index}' >{title}</span>"
+        f"<span class='ps_box-value' id='JOB_FAMILY_LABEL${index}' >{family}</span>"
+        f"<span class='ps_box-value' "
+        f"id='HRS_APP_JBSCH_I_HRS_JOB_OPENING_ID${index}' >{job_id}</span></li>"
+    )
+
+
+def _ps_field(field: str, label: str, value: str) -> str:
+    return (
+        f"<DIV id='win0div{field}'><DIV class='ps_box-label'>"
+        f"<span class='ps-label'>{label}</span></DIV>"
+        f"<span class='ps_box-value' id='{field}' >{value}</span></DIV>"
+    )
+
+
+class SickKidsSourceTests(unittest.TestCase):
+    def test_fetches_details_only_for_nursing_rows(self) -> None:
+        search_page = (
+            _ps_row("1", "Paediatric Urologist", "Physicians", "22211")
+            + _ps_row("2", "Registered Nurse - Operating Room", "Nursing", "19554")
+        )
+        detail_page = (
+            _ps_field("HRS_SCH_WRK2_POSTING_TITLE", "Job Title",
+                      "Registered Nurse - Operating Room")
+            + _ps_field("HRS_SCH_WRK_HRS_DESCRLONG", "Location", "Toronto, Ontario")
+            + _ps_field("HSC_TAM001_WRK_FTE", "FTE", "1.00")
+            + _ps_field("HSC_TAM001_WRK_DESCR100",
+                        "Min. to Max. Hourly Rate", "$41.15 - $58.98")
+            + _ps_field("HSC_TAM001_WRK_HRS_JO_PST_OPN_DT", "Date Posted", "2024-06-05")
+            + _ps_field("HSC_TAM001_WRK_HRS_JO_PST_CLS_DT",
+                        "Deadline to Apply", "2026-12-09")
+            + "<div id='win0divHRS_SCH_PSTDSC$0'><p>BScN required.</p></div>"
+        )
+
+        requested = []
+
+        def fake_get(url, **kwargs):
+            requested.append(url)
+            body = detail_page if "JobOpeningId" in url else search_page
+            return Mock(raise_for_status=Mock(), text=body)
+
+        with patch("newgrad_nursing_bot.sources.requests.Session") as session_cls:
+            session_cls.return_value = Mock(headers={}, get=Mock(side_effect=fake_get))
+            jobs = list(SickKidsSource().fetch_jobs())
+
+        # The urologist row must not trigger a detail request.
+        self.assertEqual(len(requested), 2)
+        self.assertNotIn("22211", "".join(requested))
+
+        self.assertEqual(len(jobs), 1)
+        job = jobs[0]
+        self.assertEqual(job.source_id, "19554")
+        self.assertEqual(job.title, "Registered Nurse - Operating Room")
+        self.assertEqual(job.location, "Toronto, Ontario")
+        # 1.0 FTE is the only full-time signal SickKids publishes.
+        self.assertEqual(job.employment_type, "Full-time")
+        self.assertEqual(job.salary_min, 41.15)
+        self.assertEqual(job.salary_interval, "hourly")
+        self.assertEqual(job.application_deadline, date(2026, 12, 9))
+        self.assertIn("BScN required.", job.description)
+
+    def test_blank_fte_is_left_unstated_rather_than_guessed(self) -> None:
+        self.assertEqual(_employment_type_from_fte(""), "")
+        self.assertEqual(_employment_type_from_fte("1.00"), "Full-time")
+        self.assertEqual(_employment_type_from_fte("0.50"), "Part-time")
 
 
 if __name__ == "__main__":

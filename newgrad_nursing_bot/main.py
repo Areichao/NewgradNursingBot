@@ -12,6 +12,7 @@ from newgrad_nursing_bot.sources import (
     NursingCareersCanadaSource,
     RnCareersSource,
     ScarboroughHealthNetworkSource,
+    SickKidsSource,
     UhnSource,
 )
 
@@ -46,6 +47,7 @@ def main() -> int:
             RnCareersSource(),
             NursingCareersCanadaSource(),
             ScarboroughHealthNetworkSource(),
+            SickKidsSource(),
             UhnSource(),
         ]
         if not sources:
