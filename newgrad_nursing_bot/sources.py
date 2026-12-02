@@ -1,9 +1,12 @@
 """Interfaces and demo data for job-board connectors."""
 import logging
+import re
 from collections.abc import Iterable
 from typing import Protocol
+from xml.etree import ElementTree
 
 import pandas as pd
+import requests
 from jobspy import scrape_jobs
 
 from newgrad_nursing_bot.application_deadlines import parse_application_deadline
@@ -151,3 +154,104 @@ class JobSpySource:
             )
 
         return listings
+
+
+_MADGEX_JOB_ID = re.compile(r"/job/(\d+)/")
+_FULL_TIME_MENTION = re.compile(r"\bfull[\s-]?time\b", re.IGNORECASE)
+_SALARY_RANGE = re.compile(
+    r"\$([\d,]+(?:\.\d+)?)\s*-\s*\$([\d,]+(?:\.\d+)?)\s*(?:/\s*(hr|hour))?",
+    re.IGNORECASE,
+)
+
+
+def _hourly_or_yearly(hourly_token: str | None) -> str:
+    return "hourly" if hourly_token else "yearly"
+
+
+class MadgexRssSource:
+    """Base connector for RN job boards built on the Madgex platform.
+
+    Both rncareers.ca and nursingcareerscanada.ca gate their HTML pages
+    (including individual job pages) behind a bot challenge, but each
+    exposes an unauthenticated RSS feed with the same item layout, so the
+    feed is the only part of either site that's reliably scrapable.
+    """
+
+    name = "madgex"
+    feed_url = ""
+
+    def fetch_jobs(self) -> Iterable[JobListing]:
+        response = requests.get(
+            self.feed_url,
+            headers={"User-Agent": "Mozilla/5.0"},
+            timeout=30,
+        )
+        response.raise_for_status()
+        root = ElementTree.fromstring(response.content)
+
+        listings = []
+        for item in root.iter("item"):
+            title_text = (item.findtext("title") or "").strip()
+            url = (item.findtext("link") or "").strip()
+            if not title_text or not url:
+                continue
+
+            employer, _, job_title = title_text.partition(": ")
+            employer = employer.strip()
+            job_title = job_title.strip() or title_text
+
+            description_raw = item.findtext("description") or ""
+            lines = [line.strip() for line in description_raw.splitlines() if line.strip()]
+            location = lines[-1] if lines else ""
+            description = "\n".join(lines)
+
+            job_id_match = _MADGEX_JOB_ID.search(url)
+            source_id = job_id_match.group(1) if job_id_match else url
+
+            salary_min = salary_max = None
+            salary_interval = ""
+            range_match = _SALARY_RANGE.search(description_raw)
+            if range_match:
+                salary_min = float(range_match.group(1).replace(",", ""))
+                salary_max = float(range_match.group(2).replace(",", ""))
+                salary_interval = _hourly_or_yearly(range_match.group(3))
+
+            listings.append(
+                JobListing(
+                    source=self.name,
+                    source_id=source_id,
+                    title=job_title,
+                    employer=employer,
+                    location=location,
+                    employment_type=(
+                        "Full-time" if _FULL_TIME_MENTION.search(description_raw) else ""
+                    ),
+                    url=url,
+                    description=description,
+                    posted_at=(item.findtext("pubDate") or "").strip(),
+                    salary_min=salary_min,
+                    salary_max=salary_max,
+                    salary_currency="CAD" if salary_min is not None else "",
+                    salary_interval=salary_interval,
+                    application_deadline=parse_application_deadline(description),
+                )
+            )
+
+        return listings
+
+
+class RnCareersSource(MadgexRssSource):
+    """RNAO's RN job board for Ontario (rncareers.ca)."""
+
+    name = "rncareers"
+    feed_url = "https://www.rncareers.ca/jobsrss/?countrycode=CA"
+
+
+class NursingCareersCanadaSource(MadgexRssSource):
+    """Nursing Careers Canada, filtered to Ontario listings."""
+
+    name = "nursingcareerscanada"
+    feed_url = (
+        "https://www.nursingcareerscanada.ca/jobsrss/"
+        "?LocationId=4098798&countrycode=CA"
+    )

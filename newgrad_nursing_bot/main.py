@@ -6,7 +6,12 @@ import os
 from pathlib import Path
 
 from newgrad_nursing_bot.pipeline import run_once
-from newgrad_nursing_bot.sources import DemoSource, JobSpySource
+from newgrad_nursing_bot.sources import (
+    DemoSource,
+    JobSpySource,
+    NursingCareersCanadaSource,
+    RnCareersSource,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 STATE_PATH = Path(
@@ -34,7 +39,11 @@ def main() -> int:
         webhook_url = None
     else:
         # add sources here, for any future links
-        sources = [JobSpySource()]
+        sources = [
+            JobSpySource(),
+            RnCareersSource(),
+            NursingCareersCanadaSource(),
+        ]
         if not sources:
             parser.error("No job sources are configured yet. Try --demo.")
         webhook_url = os.environ.get("DISCORD_WEBHOOK_URL")
