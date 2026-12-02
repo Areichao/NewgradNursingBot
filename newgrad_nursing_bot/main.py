@@ -11,6 +11,8 @@ from newgrad_nursing_bot.sources import (
     JobSpySource,
     NursingCareersCanadaSource,
     RnCareersSource,
+    ScarboroughHealthNetworkSource,
+    UhnSource,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -43,6 +45,8 @@ def main() -> int:
             JobSpySource(),
             RnCareersSource(),
             NursingCareersCanadaSource(),
+            ScarboroughHealthNetworkSource(),
+            UhnSource(),
         ]
         if not sources:
             parser.error("No job sources are configured yet. Try --demo.")

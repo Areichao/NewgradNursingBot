@@ -76,7 +76,9 @@ def evaluate_listing(job: JobListing) -> MatchDecision:
     location = job.location.strip()
     is_broad_gta = bool(_BROAD_GTA.search(location))
     location_details = _LOCATION_METADATA.sub("", _BROAD_GTA.sub("", location))
-    location_details = re.sub(r"[\s,()|/:;-]+", "", location_details)
+    # Collapse separators to a space rather than deleting them: 
+    # was causing this: ("North York" -> "NorthYork"), which breaks the code
+    location_details = re.sub(r"[\s,()|/:;-]+", " ", location_details).strip()
 
     if not _INCLUDED_TITLE.search(title):
         hard_reasons.append("title is not an RN/new-grad sponsorship role")
@@ -84,7 +86,9 @@ def evaluate_listing(job: JobListing) -> MatchDecision:
         hard_reasons.append("title is an excluded nursing role")
     if _EXCLUDED_CARE_SETTING.search(f"{title} {description}"):
         hard_reasons.append("home-care or long-term-care role")
-    if not _FULL_TIME.search(job.employment_type):
+    # Some boards omit job type entirely (Workday) becomes a new flag rather than just nuking it
+    employment_type = job.employment_type.strip()
+    if employment_type and not _FULL_TIME.search(employment_type):
         hard_reasons.append("full-time status is not explicit")
     if _ETOBICOKE.search(location):
         hard_reasons.append("location is in Etobicoke")
@@ -100,8 +104,12 @@ def evaluate_listing(job: JobListing) -> MatchDecision:
         label for label, pattern in _POSITIVE_SIGNALS if pattern.search(combined_text)
     )
 
-    # flag as orange and have warning n shi
+    # flag as orange and have warning n shi (ui thing)
     review_flags = []
+    if not employment_type:
+        review_flags.append(
+            "Job type is not stated on the posting; confirm it is full-time."
+        )
     if is_broad_gta and not location_details:
         review_flags.append(
             "Location is only labeled GTA; confirm it is within the preferred area."

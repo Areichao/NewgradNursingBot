@@ -96,6 +96,39 @@ class MatchingTests(unittest.TestCase):
                     decision.reasons,
                 )
 
+    def test_accepts_allowed_areas_across_source_location_formats(self) -> None:
+        allowed_locations = (
+            "Toronto, Ontario",
+            "North York, Ontario",
+            "North York, ON",
+            "North York",
+            "Scarborough, Ontario",
+            "Toronto (City), Ontario",
+            "M5T 1P8, Toronto",
+        )
+
+        for place in allowed_locations:
+            with self.subTest(place=place):
+                decision = evaluate_listing(make_job(location=place))
+
+                self.assertTrue(decision.eligible, decision.reasons)
+
+    def test_unstated_job_type_is_flagged_not_rejected(self) -> None:
+        decision = evaluate_listing(
+            make_job(title="Registered Nurse (Talent Pool)", employment_type="")
+        )
+
+        self.assertTrue(decision.eligible, decision.reasons)
+        self.assertTrue(
+            any("Job type is not stated" in flag for flag in decision.review_flags)
+        )
+
+    def test_stated_non_full_time_job_type_is_still_rejected(self) -> None:
+        decision = evaluate_listing(make_job(employment_type="Part time"))
+
+        self.assertFalse(decision.eligible)
+        self.assertIn("full-time status is not explicit", decision.reasons)
+
     def test_rejects_unrecognized_specific_place_with_gta_label(self) -> None:
         decision = evaluate_listing(
             make_job(location="Greater Toronto Area, Aurora, ON")

@@ -8,6 +8,8 @@ from newgrad_nursing_bot.sources import (
     JobSpySource,
     NursingCareersCanadaSource,
     RnCareersSource,
+    ScarboroughHealthNetworkSource,
+    UhnSource,
 )
 
 
@@ -139,6 +141,149 @@ class MadgexRssSourceTests(unittest.TestCase):
     def test_nursingcareerscanada_feed_url_is_scoped_to_ontario(self) -> None:
         self.assertIn("LocationId=4098798", NursingCareersCanadaSource.feed_url)
         self.assertIn("countrycode=CA", NursingCareersCanadaSource.feed_url)
+
+
+class WorkdaySourceTests(unittest.TestCase):
+    def test_merges_search_results_with_posting_details(self) -> None:
+        search_response = Mock(raise_for_status=Mock())
+        search_response.json.return_value = {
+            "jobPostings": [
+                {"externalPath": "/job/General-Hospital/RN-Talent-Pool_JR1"},
+                {"externalPath": "/job/General-Hospital/RN-PACU_JR2"},
+                {"externalPath": "/job/General-Hospital/RN-Talent-Pool_JR1"},
+            ]
+        }
+
+        details = {
+            "/job/General-Hospital/RN-Talent-Pool_JR1": {
+                "jobPostingInfo": {
+                    "title": "Registered Nurse - Medicine (Talent Pool, 2026)",
+                    "jobDescription": (
+                        "Job Number: JR1&amp;#xa;"
+                        "Minimum - Maximum Hourly Rate: $41.15 - $58.98&amp;#xa;"
+                        "<p>BScN required.</p>"
+                    ),
+                    "location": "General Hospital",
+                    "timeType": None,
+                    "jobReqId": "JR1",
+                    "startDate": "2026-12-01",
+                    "externalUrl": "https://shn.invalid/job/RN-Talent-Pool_JR1",
+                }
+            },
+            "/job/General-Hospital/RN-PACU_JR2": {
+                "jobPostingInfo": {
+                    "title": "Registered Nurse - PACU",
+                    "jobDescription": "Job Type: Permanent, Part time",
+                    "location": "General Hospital",
+                    "timeType": "Part time",
+                    "jobReqId": "JR2",
+                    "startDate": "2026-11-20",
+                    "externalUrl": "https://shn.invalid/job/RN-PACU_JR2",
+                }
+            },
+        }
+
+        def fake_get(url, **kwargs):
+            path = url.replace(ScarboroughHealthNetworkSource.api_base, "")
+            return Mock(raise_for_status=Mock(), json=Mock(return_value=details[path]))
+
+        with patch(
+            "newgrad_nursing_bot.sources.requests.post", return_value=search_response
+        ) as post_mock:
+            with patch("newgrad_nursing_bot.sources.requests.get", side_effect=fake_get):
+                jobs = list(ScarboroughHealthNetworkSource().fetch_jobs())
+
+        self.assertEqual(post_mock.call_count, 1)
+        # The duplicated externalPath must only be fetched and emitted once.
+        self.assertEqual(len(jobs), 2)
+
+        talent_pool = jobs[0]
+        self.assertEqual(talent_pool.source_id, "JR1")
+        self.assertEqual(talent_pool.employer, "Scarborough Health Network")
+        self.assertEqual(talent_pool.location, "General Hospital, Scarborough, Ontario")
+        self.assertEqual(talent_pool.employment_type, "")
+        self.assertEqual(talent_pool.salary_min, 41.15)
+        self.assertEqual(talent_pool.salary_max, 58.98)
+        self.assertEqual(talent_pool.salary_interval, "hourly")
+        self.assertEqual(talent_pool.salary_currency, "CAD")
+        self.assertIn("BScN required.", talent_pool.description)
+        self.assertNotIn("<p>", talent_pool.description)
+
+        self.assertEqual(jobs[1].employment_type, "Part time")
+
+
+class SmartRecruitersSourceTests(unittest.TestCase):
+    def test_prefers_status_line_over_collapsed_type_of_employment(self) -> None:
+        list_response = Mock(raise_for_status=Mock())
+        list_response.json.return_value = {"content": [{"id": "1"}, {"id": "2"}]}
+
+        details = {
+            "1": {
+                "name": "Registered Nurse - POCU/PACU",
+                "postingUrl": "https://jobs.smartrecruiters.com/UHN/1-rn-pocu",
+                "company": {"name": "University Health Network"},
+                "location": {"city": "Toronto", "region": "ON"},
+                "releasedDate": "2026-12-01T00:00:00.000Z",
+                # SmartRecruiters reports this as a bare "Contract"; the body
+                # is the only place that says it is full-time.
+                "typeOfEmployment": {"label": "Contract"},
+                "compensation": {
+                    "min": 41.15,
+                    "max": 58.98,
+                    "currency": "CAD",
+                    "period": "HOURLY",
+                },
+                "jobAd": {
+                    "sections": {
+                        "companyDescription": {"text": "<p>UHN boilerplate.</p>"},
+                        "jobDescription": {
+                            "text": (
+                                "<p>Status: Temporary Full Time (6 Months Contract)<br>"
+                                "Closing Date: December 10, 2026</p>"
+                            )
+                        },
+                        "qualifications": {"text": "<ul><li>BScN required</li></ul>"},
+                    }
+                },
+            },
+            "2": {
+                "name": "Registered Nurse - Hemodialysis",
+                "postingUrl": "https://jobs.smartrecruiters.com/UHN/2-rn-hemo",
+                "company": {"name": "University Health Network"},
+                "location": {"city": "Mississauga", "region": "ON"},
+                "releasedDate": "2026-12-02T00:00:00.000Z",
+                "typeOfEmployment": {"label": "Part-time"},
+                "compensation": {},
+                "jobAd": {"sections": {}},
+            },
+        }
+
+        def fake_get(url, **kwargs):
+            if url.endswith("/postings"):
+                return list_response
+            return Mock(
+                raise_for_status=Mock(),
+                json=Mock(return_value=details[url.rsplit("/", 1)[1]]),
+            )
+
+        with patch("newgrad_nursing_bot.sources.requests.get", side_effect=fake_get):
+            jobs = list(UhnSource().fetch_jobs())
+
+        self.assertEqual(len(jobs), 2)
+
+        contract_job = jobs[0]
+        self.assertEqual(
+            contract_job.employment_type, "Temporary Full Time (6 Months Contract)"
+        )
+        self.assertEqual(contract_job.location, "Toronto, ON")
+        self.assertEqual(contract_job.application_deadline, date(2026, 12, 10))
+        self.assertEqual(contract_job.salary_interval, "hourly")
+        self.assertIn("BScN required", contract_job.description)
+        self.assertNotIn("boilerplate", contract_job.description)
+
+        # No Status: line, so the API field is the fallback.
+        self.assertEqual(jobs[1].employment_type, "Part-time")
+        self.assertIsNone(jobs[1].salary_min)
 
 
 if __name__ == "__main__":

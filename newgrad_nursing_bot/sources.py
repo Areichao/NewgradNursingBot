@@ -1,4 +1,5 @@
 """Interfaces and demo data for job-board connectors."""
+import html
 import logging
 import re
 from collections.abc import Iterable
@@ -238,6 +239,221 @@ class MadgexRssSource:
             )
 
         return listings
+
+
+_HOURLY_RATE_LABEL = re.compile(r"hourly\s+rate", re.IGNORECASE)
+_HTML_LINE_BREAK = re.compile(r"<br\s*/?>|</p>|</div>|</li>", re.IGNORECASE)
+_HTML_TAG = re.compile(r"<[^>]+>")
+
+
+def _clean_workday_html(raw: str) -> str:
+    """Flatten Workday's double-escaped job description markup into text."""
+    text = html.unescape(html.unescape(raw))
+    text = _HTML_LINE_BREAK.sub("\n", text)
+    text = _HTML_TAG.sub("", text)
+    text = "\n".join(line.strip() for line in text.splitlines())
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+class WorkdaySource:
+    """Base connector for hospital career sites hosted on Workday.
+    """
+
+    name = "workday"
+    employer = ""
+    api_base = ""
+    city = ""
+    search_terms: tuple[str, ...] = ("Registered Nurse",)
+    results_per_term = 20
+
+    def fetch_jobs(self) -> Iterable[JobListing]:
+        headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+
+        external_paths: dict[str, None] = {}
+        for search_term in self.search_terms:
+            response = requests.post(
+                f"{self.api_base}/jobs",
+                headers=headers,
+                json={
+                    "appliedFacets": {},
+                    "limit": self.results_per_term,
+                    "offset": 0,
+                    "searchText": search_term,
+                },
+                timeout=30,
+            )
+            response.raise_for_status()
+            for posting in response.json().get("jobPostings", []):
+                external_path = posting.get("externalPath")
+                if external_path:
+                    external_paths.setdefault(external_path, None)
+
+        listings = []
+        for external_path in external_paths:
+            detail = requests.get(
+                f"{self.api_base}{external_path}", headers=headers, timeout=30
+            )
+            detail.raise_for_status()
+            posting = detail.json().get("jobPostingInfo", {})
+
+            title = (posting.get("title") or "").strip()
+            url = (posting.get("externalUrl") or "").strip()
+            if not title or not url:
+                continue
+
+            description = _clean_workday_html(posting.get("jobDescription") or "")
+            campus = (posting.get("location") or "").strip()
+            location = ", ".join(part for part in (campus, self.city) if part)
+
+            salary_min = salary_max = None
+            salary_interval = ""
+            range_match = _SALARY_RANGE.search(description)
+            if range_match:
+                salary_min = float(range_match.group(1).replace(",", ""))
+                salary_max = float(range_match.group(2).replace(",", ""))
+                line_start = description.rfind("\n", 0, range_match.start()) + 1
+                label = description[line_start : range_match.start()]
+                salary_interval = (
+                    "hourly"
+                    if range_match.group(3) or _HOURLY_RATE_LABEL.search(label)
+                    else "yearly"
+                )
+
+            listings.append(
+                JobListing(
+                    source=self.name,
+                    source_id=(posting.get("jobReqId") or url).strip(),
+                    title=title,
+                    employer=self.employer,
+                    location=location,
+                    employment_type=(posting.get("timeType") or "").strip(),
+                    url=url,
+                    description=description,
+                    posted_at=(posting.get("startDate") or "").strip(),
+                    salary_min=salary_min,
+                    salary_max=salary_max,
+                    salary_currency="CAD" if salary_min is not None else "",
+                    salary_interval=salary_interval,
+                    application_deadline=parse_application_deadline(description),
+                )
+            )
+
+        return listings
+
+
+class ScarboroughHealthNetworkSource(WorkdaySource):
+    """Scarborough Health Network's Workday career site."""
+
+    name = "scarborough-health-network"
+    employer = "Scarborough Health Network"
+    api_base = (
+        "https://shn.wd10.myworkdayjobs.com/wday/cxs/shn/SHN_External_Career_Site"
+    )
+    city = "Scarborough, Ontario"
+
+
+_SMARTRECRUITERS_STATUS = re.compile(r"^Status:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
+# companyDescription is identical boilerplate on every posting, so it is left
+# out to keep the review-flag sentence scan focused on the role itself.
+_SMARTRECRUITERS_SECTIONS = ("jobDescription", "qualifications", "additionalInformation")
+
+
+class SmartRecruitersSource:
+    """Base connector for employers hiring through SmartRecruiters.
+
+    SmartRecruiters publishes an unauthenticated API for live postings. Its
+    `typeOfEmployment` collapses "Temporary Full-Time" down to "Contract", so
+    the `Status:` line in the posting body is preferred where it exists.
+    """
+
+    name = "smartrecruiters"
+    company = ""
+    search_terms: tuple[str, ...] = ("nurse",)
+
+    @property
+    def api_base(self) -> str:
+        return f"https://api.smartrecruiters.com/v1/companies/{self.company}/postings"
+
+    def fetch_jobs(self) -> Iterable[JobListing]:
+        headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+
+        posting_ids: dict[str, None] = {}
+        for search_term in self.search_terms:
+            response = requests.get(
+                self.api_base,
+                headers=headers,
+                params={"limit": 100, "q": search_term},
+                timeout=30,
+            )
+            response.raise_for_status()
+            for posting in response.json().get("content", []):
+                if posting.get("id"):
+                    posting_ids.setdefault(posting["id"], None)
+
+        listings = []
+        for posting_id in posting_ids:
+            detail = requests.get(
+                f"{self.api_base}/{posting_id}", headers=headers, timeout=30
+            )
+            detail.raise_for_status()
+            posting = detail.json()
+
+            title = (posting.get("name") or "").strip()
+            url = (posting.get("postingUrl") or "").strip()
+            if not title or not url:
+                continue
+
+            sections = posting.get("jobAd", {}).get("sections", {})
+            description = "\n\n".join(
+                text
+                for key in _SMARTRECRUITERS_SECTIONS
+                if (text := _clean_workday_html(sections.get(key, {}).get("text", "")))
+            )
+
+            status_match = _SMARTRECRUITERS_STATUS.search(description)
+            employment_type = (
+                status_match.group(1).strip()
+                if status_match
+                else (posting.get("typeOfEmployment") or {}).get("label", "")
+            )
+
+            location = posting.get("location") or {}
+            place = ", ".join(
+                part
+                for part in (location.get("city"), location.get("region"))
+                if part
+            )
+
+            compensation = posting.get("compensation") or {}
+            period = str(compensation.get("period") or "").lower()
+
+            listings.append(
+                JobListing(
+                    source=self.name,
+                    source_id=str(posting_id),
+                    title=title,
+                    employer=(posting.get("company") or {}).get("name", ""),
+                    location=place,
+                    employment_type=employment_type,
+                    url=url,
+                    description=description,
+                    posted_at=(posting.get("releasedDate") or "").strip(),
+                    salary_min=compensation.get("min"),
+                    salary_max=compensation.get("max"),
+                    salary_currency=compensation.get("currency") or "",
+                    salary_interval="yearly" if period == "annual" else period,
+                    application_deadline=parse_application_deadline(description),
+                )
+            )
+
+        return listings
+
+
+class UhnSource(SmartRecruitersSource):
+    """University Health Network, whose postings are hosted on SmartRecruiters."""
+
+    name = "uhn"
+    company = "UniversityHealthNetwork"
 
 
 class RnCareersSource(MadgexRssSource):
